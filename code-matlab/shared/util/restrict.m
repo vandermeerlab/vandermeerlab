@@ -54,6 +54,9 @@ elseif isfield(in,'tstart') % iv
     
 elseif isfield(in,'t') % ts
     type = 'ts';
+    if isempty(in.t)
+        keep = cell(size(in.t));
+    end
     for iC = length(in.t):-1:1
         keep{iC} = false(size(in.t{iC}));
         
