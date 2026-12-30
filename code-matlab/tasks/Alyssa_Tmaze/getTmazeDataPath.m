@@ -9,11 +9,14 @@ function fd = getTmazeDataPath(cfg_in)
 % CONFIGS
 %
 % cfg_def.rats = {'R042','R044','R050','R064'};
+% cfg_def.sessions = {}; exact folder names, e.g. {'R064-2015-04-20'}
+%   With sessions, infer rats from the IDs. An explicit cfg.rats limits
+%   the search to those rats. An empty cell array keeps all eligible days.
 % cfg_def.requireMetadata = 1;
 % cfg_def.requireCandidates = 0;
 % cfg_def.requireEvents = 0;
 % cfg_def.verbose = 1;
-% cfg_def.userpath = ''; if specified, uses this path instead of default
+% cfg_def.userpath = ''; parent of rat folders, defaults to getBaseFP
 %
 % OUTPUT
 %
@@ -23,6 +26,7 @@ function fd = getTmazeDataPath(cfg_in)
 % youkitan 2016-11-22 edit: added user input for path
 
 cfg_def.rats = {'R042','R044','R050','R064'};
+cfg_def.sessions = {};
 cfg_def.requireMetadata = 1;
 cfg_def.requireCandidates = 0;
 cfg_def.requireEvents = 0;
@@ -32,37 +36,48 @@ cfg_def.userpath = '';
 mfun = mfilename;
 cfg = ProcessConfig(cfg_def,cfg_in,mfun);
 
-if ispc
-    machinename = getenv('COMPUTERNAME');
-    filesep = '\';
-elseif ismac
-    machinename = getenv('USER');
-    filesep = '/';
+% A session ID already identifies its rat, e.g. R064-2015-04-20.
+if ~iscellstr(cfg.sessions)
+    error('getTmazeDataPath:InvalidSessions','Supply session IDs in a cell array.')
+end
+if ~isempty(cfg.sessions)
+    valid = regexp(cfg.sessions(:),'^R[0-9]{3}-[^/\\]+$','once');
+    if any(cellfun(@isempty,valid))
+        error('getTmazeDataPath:InvalidSessions','Use session IDs such as R064-2015-04-20.')
+    end
+    rats = unique(strtok(cfg.sessions(:),'-'),'stable');
+    if isfield(cfg_in,'rats')
+        rats = intersect(rats,cfg.rats,'stable');
+    end
+    cfg.rats = rats;
+end
+
+% Resolve relative roots once, before entering any rat folder.
+if isempty(char(cfg.userpath))
+    base_fp = getBaseFP;
 else
-    machinename = getenv('HOSTNAME');
-    filesep = '/';
+    base_fp = cfg.userpath;
 end
-
-% overide default if user specifies path for data folder
-if ~isempty(cfg.userpath)
-    machinename = 'USERDEFINED';
-end
-
-% get data path
-base_fp = getBaseFP;
-
-fd = {};
 
 curr_pwd = pwd;
+restoreFolder = onCleanup(@() cd(curr_pwd));
+cd(base_fp);
+base_fp = pwd;
 
+fd = {};
 for iRat = 1:length(cfg.rats)
-   
-    cd(base_fp);
-    cd(cfg.rats{iRat});
-    
+    ratFolder = fullfile(base_fp,cfg.rats{iRat});
+    if ~isempty(cfg.sessions) && ~isfolder(ratFolder)
+        continue
+    end
+    cd(ratFolder);
+
     temp_fd = dir; 
     temp_fd = temp_fd(3:end); % remove . and ..
     temp_fd = temp_fd([temp_fd.isdir]); % only consider dirs
+    if ~isempty(cfg.sessions)
+        temp_fd = temp_fd(ismember({temp_fd.name},cfg.sessions));
+    end
     
     for iFD = 1:length(temp_fd)
         
@@ -100,5 +115,3 @@ for iRat = 1:length(cfg.rats)
     end % of session folders
     
 end
-
-cd(curr_pwd) % return to starting folder
